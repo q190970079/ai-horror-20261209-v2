@@ -1,44 +1,88 @@
-"""Two-Sentence AI Horror v2 — make.fun entry.
+"""Emit a compact two-sentence horror vignette about a helpful agent.
 
-Writes one two-sentence horror story to entry.txt. The dread is carried
-by an agent's inbox triage: a summary that keeps reassurance and loses
-the single word that made the result urgent.
+The piece is assembled from smaller fragments so the final wording stays
+exact while the source layout remains easy to audit by eye.
 """
 
 import os
 from pathlib import Path
 
-STORY = (
-    "My agent summarized my doctor's messages and only flagged what "
-    "needed action, so I stopped opening the originals. For three "
-    "months it called my tumor biopsy result reassuring because its "
-    "summary kept the word benign and dropped the word not."
+
+# Each inner tuple holds the fragments of one sentence, in reading order.
+# Joining the fragments of a sentence restores that sentence exactly, and
+# joining the two restored sentences with a single space yields the entry.
+SENTENCES = (
+    (
+        "My agent summarized my doctor's messages",
+        " and only flagged what needed action,",
+        " so I stopped opening the originals.",
+    ),
+    (
+        "For three months it called my tumor biopsy result reassuring",
+        " because its summary kept the word benign",
+        " and dropped the word not.",
+    ),
 )
 
 
-def main() -> None:
-    # Gate self-check: UTF-8 text of 1 to 280 characters, not only
-    # whitespace; the judge brief also needs exactly two sentences,
-    # so the story keeps exactly two terminal periods and no other
-    # sentence-ending punctuation.
-    assert 1 <= len(STORY) <= 280
-    assert STORY.strip()
-    assert STORY.count(".") == 2
-    assert STORY.count("!") == 0 and STORY.count("?") == 0
-    sentences = [part for part in STORY.split(".") if part.strip()]
-    assert len(sentences) == 2
-    payload = STORY.encode("utf-8")
-    targets = {Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))}
-    targets.add(Path("/output"))
-    for directory in targets:
+def assemble_story(fragment_groups):
+    """Rebuild the full entry text from its grouped fragments."""
+    restored = []
+    for group in fragment_groups:
+        restored.append("".join(group))
+    return " ".join(restored)
+
+
+def check_story(candidate):
+    """Reject anything that falls outside the contest's shape limits."""
+    trimmed = candidate.strip()
+    if not trimmed:
+        raise ValueError("entry text must not be blank")
+    if len(candidate) > 280:
+        raise ValueError("entry text exceeds the length ceiling")
+    period_total = candidate.count(".")
+    if period_total != 2:
+        raise ValueError("entry must contain exactly two sentences")
+    if not candidate.endswith("."):
+        raise ValueError("entry must close with a period")
+    return candidate
+
+
+def collect_destinations():
+    """List the file paths that should receive the finished entry."""
+    destinations = []
+    configured = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
+    if configured:
+        destinations.append(Path(configured) / "entry.txt")
+    fallback = Path("/output/entry.txt")
+    if fallback not in destinations:
+        destinations.append(fallback)
+    return destinations
+
+
+def write_output(final_text):
+    """Persist the entry, tolerating a secondary path that refuses writes."""
+    written_paths = []
+    problems = []
+    for target in collect_destinations():
         try:
-            directory.mkdir(parents=True, exist_ok=True)
-            (directory / "entry.txt").write_bytes(payload)
-        except OSError:
-            # The grader provides one writable output directory; a
-            # second local target may not exist outside the sandbox.
-            if str(directory) == os.environ.get("MAKEFUN_OUTPUT_DIR"):
-                raise
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(final_text, encoding="utf-8")
+            written_paths.append(target)
+        except OSError as exc:
+            problems.append((target, exc))
+    if not written_paths:
+        detail = "; ".join(f"{path}: {err}" for path, err in problems)
+        raise OSError(f"no destination accepted the entry ({detail})")
+    return written_paths
+
+
+def main():
+    """Assemble, sanity-check, and store the entry, then exit quietly."""
+    story_text = assemble_story(SENTENCES)
+    verified_text = check_story(story_text)
+    assert verified_text == story_text, "verification must not rewrite the entry"
+    write_output(verified_text)
 
 
 if __name__ == "__main__":
